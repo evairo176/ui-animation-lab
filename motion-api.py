@@ -37,6 +37,7 @@ _spec.loader.exec_module(mdb)
 # aksi lanjutan (sisip intro / speed ramp). Namanya pakai strip di disk?
 # Tidak - file-nya `motion_aksi.py`, import biasa karena sudah di sys.path.
 import motion_aksi as aksi
+import motion_scan_zip as scan_zip
 
 
 def db_simpan(nama):
@@ -1533,8 +1534,10 @@ class H(BaseHTTPRequestHandler):
             return self._json({"ok": True, "langkah": bagian[4], "hasil": hasil,
                                "status": status_proyek(d)})
 
-        if p.path.rstrip("/") != "/api/motion/upload":
+        jalur = p.path.rstrip("/")
+        if jalur not in ("/api/motion/upload", "/api/motion/scan"):
             return self._json({"galat": "rute tidak ada"}, 404)
+        hanya_scan = jalur.endswith("/scan")
 
         panjang = int(self.headers.get("Content-Length") or 0)
         if panjang <= 0:
@@ -1557,6 +1560,21 @@ class H(BaseHTTPRequestHandler):
         if not scene_anggota:
             return self._json({"galat": "zip harus berisi scene.html"}, 400)
         akar = scene_anggota.rsplit("/", 1)[0] + "/" if "/" in scene_anggota else ""
+
+        # ---------- SCAN DULU ----------
+        # Isi zip diperiksa sebelum satu byte pun ditulis ke disk. Zip yang tidak
+        # memenuhi kontrak mesin ditolak di sini dengan contoh error per masalah,
+        # supaya user tahu apa yang salah dan tidak perlu lihat proyek rusak.
+        hasil_scan = scan_zip.scan(zf, akar)
+        if hanya_scan:
+            # mode periksa saja: berhenti di sini, nol byte ditulis ke disk
+            return self._json(hasil_scan, 200 if hasil_scan["ok"] else 422)
+        if not hasil_scan["ok"]:
+            return self._json({
+                "galat": "isi zip tidak sesuai",
+                "masalah": hasil_scan["masalah"],
+                "ringkas": hasil_scan["ringkas"],
+            }, 422)
 
         # nama proyek: dari folder zip, kalau tidak ada dari nama file
         if not akar:

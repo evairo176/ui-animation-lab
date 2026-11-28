@@ -283,8 +283,13 @@ def _pasang_audio_intro(d: Path, akar_proyek: Path, nama: str, dur: float) -> No
     teks = baca_scene(d)
     if "//@INTRO-AUDIO" in teks:
         return
+    # JANGAN sertakan `teks` di entri ini. `mf.py kata` membangkitkan kata
+    # subtitle dari SEMUA audio.vo yang punya `teks`, jadi naskah intro Klebet
+    # ("Halo, gua Klebet, ...") dulu ikut masuk kata.js dan muncul sebagai
+    # subtitle nyasar di frame proyek setelah intro dicabut. Subtitle intro
+    # memang dimatikan (gaya: 'mati'), jadi teksnya tidak dibutuhkan.
     entri = (
-        f"    {{ src: 'assets/audio/vo-00-intro.mp3', at: 0, teks: \"{teks_vo}\" }},"
+        f"    {{ src: 'assets/audio/vo-00-intro.mp3', at: 0 }},",
         f" //@INTRO-AUDIO\n"
     )
     baru, n = re.subn(r"(audio:\s*\{\s*vo:\s*\[\s*\n)", r"\1" + entri, teks, count=1)

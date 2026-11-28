@@ -5,6 +5,7 @@ import {
 } from "./bagian.jsx";
 import { RenderLokal } from "./RenderLokal.jsx";
 import { ModalAksi } from "./ModalAksi.jsx";
+import ModalScanZip from "./ModalScanZip.jsx";
 import { useAksi } from "./use-aksi.js";
 
 /** Editor visual: preview scene.html + timeline + naskah + status langkah. Render doang. */
@@ -13,7 +14,7 @@ export function Halaman(props) {
     saring, dipilih, setDipilih, detail, skill, muat, galat,
     detik, setDetik, main, toggleMain, persen, segmenAktif,
     naskah, adeganAktif, buat, buatLangkah,
-    unggah, kirimZip,
+    unggah, kirimZip, pindai, terapkanZip, tutupPindai,
     pilih, togglePilih, pilihSemua, kosongkanPilih, hapusTerpilih, hapus,
     cari, setCari, segarkan, srcPratinjau, katalog,
     tema, toggleTema, naikkanRakit,
@@ -134,6 +135,13 @@ export function Halaman(props) {
       </Kolom>
 
       <ModalAksi nama={dipilih} aksi={aksi} />
+      <ModalScanZip
+        hasil={pindai?.hasil}
+        berkas={pindai?.berkas}
+        sibuk={unggah?.aktif}
+        onTutup={tutupPindai}
+        onTerapkan={terapkanZip}
+      />
     </Bingkai>
   );
 }

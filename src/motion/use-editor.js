@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ambilDetail, ambilKatalog, ambilProyek, ambilSkill, buatItem, hapusProyek, sinkronKatalog, unggahZip, urlPratinjau } from "./api.js";
+import { ambilDetail, ambilKatalog, ambilProyek, ambilSkill, buatItem, hapusProyek, pindaiZip, sinkronKatalog, unggahZip, urlPratinjau } from "./api.js";
 
 /** Nama proyek dari URL /motion/<nama>. null kalau tidak ada. */
 function namaDariUrl() {
@@ -149,25 +149,48 @@ export function useEditor() {
   const naskah = detail?.naskah || null;
 
   // ---------- unggah zip ----------
+  // Dua tahap. Tahap 1: scan isi zip di server, TIDAK menulis apa pun. Hasilnya
+  // ditampilkan di modal; kalau ada masalah, proyek tidak pernah diterapkan.
+  // Tahap 2: user klik "terapkan" -> baru upload sungguhan.
   const [unggah, setUnggah] = useState({ aktif: false, galat: "", sukses: "" });
+  const [pindai, setPindai] = useState(null); // {hasil, berkas, file}
 
   const kirimZip = useCallback(async (file) => {
     if (!file) return;
     const nama = file.name.replace(/\.zip$/i, "");
     setUnggah({ aktif: true, galat: "", sukses: "" });
     try {
-      const j = await unggahZip(file, nama);
+      const hasil = await pindaiZip(file, nama);
+      setPindai({ hasil, berkas: file.name, file });
+      setUnggah({ aktif: false, galat: "", sukses: "" });
+    } catch (e) {
+      setUnggah({ aktif: false, galat: String(e.message || e), sukses: "" });
+    }
+  }, []);
+
+  /** Terapkan zip yang sudah lolos scan. */
+  const terapkanZip = useCallback(async () => {
+    const tertunda = pindai;
+    if (!tertunda) return;
+    const nama = tertunda.file.name.replace(/\.zip$/i, "");
+    setUnggah({ aktif: true, galat: "", sukses: "" });
+    try {
+      const j = await unggahZip(tertunda.file, nama);
       const p = await ambilProyek();
       setDaftar(p.proyek || []);
       // upload sudah mencatat ke DB: ambil katalog terbaru biar judul/durasi/frame muncul
       setKatalog(await ambilKatalog());
       setDipilih(j.nama);
       setDetik(0);
+      setPindai(null);
       setUnggah({ aktif: false, galat: "", sukses: j.nama });
     } catch (e) {
       setUnggah({ aktif: false, galat: String(e.message || e), sukses: "" });
+      setPindai(null);
     }
-  }, []);
+  }, [pindai]);
+
+  const tutupPindai = useCallback(() => setPindai(null), []);
 
   const [buat, setBuat] = useState({ aktif: "", galat: "", sukses: "", rinci: [], progres: null });
 
@@ -308,7 +331,7 @@ export function useEditor() {
     katalog, sinkron,
     detik, setDetik: lompat, main, toggleMain, persen, segmenAktif,
     naskah, adeganAktif,
-    unggah, kirimZip, buat, buatLangkah,
+    unggah, kirimZip, pindai, terapkanZip, tutupPindai, buat, buatLangkah,
     pilih, togglePilih, pilihSemua, kosongkanPilih, hapusTerpilih, hapus,
     cari, setCari, segarkan, srcPratinjau, frameRef,
     naikkanRakit: () => setVersiRakit((v) => v + 1),

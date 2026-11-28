@@ -33,6 +33,21 @@ export async function hapusProyek(nama) {
   return j;
 }
 
+/**
+ * Periksa isi zip TANPA menerapkan apa pun. Server tidak menulis satu byte pun.
+ * Mengembalikan {ok, masalah[], ringkas} walau ok=false (422 tetap di-parse).
+ */
+export async function pindaiZip(file, nama) {
+  const r = await fetch(BASE + "/scan", {
+    method: "POST",
+    headers: { "Content-Type": "application/zip", "X-Nama-Proyek": nama || "" },
+    body: file,
+  });
+  const j = await r.json().catch(() => ({ galat: "respons bukan JSON" }));
+  if (j.masalah) return j;
+  throw new Error(j.galat || `HTTP ${r.status}`);
+}
+
 /** Upload zip proyek. Nama diambil dari header kalau zip tidak punya folder induk. */
 export async function unggahZip(file, nama) {
   const r = await fetch(BASE + "/upload", {
