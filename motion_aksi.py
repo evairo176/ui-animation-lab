@@ -264,13 +264,14 @@ def _pasang_audio_intro(d: Path, akar_proyek: Path, nama: str, dur: float) -> No
     if not src_scene.is_file():
         return
     m = re.search(
-        r"audio:\s*\{\s*vo:\s*\[\s*\{\s*src:\s*'([^']+)'\s*,\s*at:\s*[0-9.]+\s*,"
-        r"\s*teks:\s*\"([^\"]*)\"",
+        r"audio:\s*\{\s*vo:\s*\[\s*\{\s*src:\s*['\"]([^'\"]+)['\"]\s*,\s*at:\s*[0-9.]+\s*,"
+        r"\s*teks:\s*(['\"])(.*?)\2",
         src_scene.read_text(encoding="utf-8"),
+        re.S,
     )
     if not m:
         return
-    src_rel, teks_vo = m.group(1), m.group(2)
+    src_rel = m.group(1)
 
     berkas_src = akar_proyek / nama / src_rel
     if not berkas_src.is_file():
@@ -288,8 +289,16 @@ def _pasang_audio_intro(d: Path, akar_proyek: Path, nama: str, dur: float) -> No
     # ("Halo, gua Klebet, ...") dulu ikut masuk kata.js dan muncul sebagai
     # subtitle nyasar di frame proyek setelah intro dicabut. Subtitle intro
     # memang dimatikan (gaya: 'mati'), jadi teksnya tidak dibutuhkan.
-    entri = "    { src: 'assets/audio/vo-00-intro.mp3', at: 0 }, //@INTRO-AUDIO\n"
-    baru, n = re.subn(r"(audio:\s*\{\s*vo:\s*\[\s*\n)", lambda mm: mm.group(1) + entri, teks, count=1)
+    entri = "{src:'assets/audio/vo-00-intro.mp3', at: 0, teks:''}, //@INTRO-AUDIO\n"
+    # dua bentuk audio.vo hidup: multiline (`vo: [\n  {src...`) dan inline
+    # (`vo: [{src:'...'}, {...}]`). Dulu cuma bentuk multiline yang cocok ->
+    # entri intro tidak pernah disisip dan intro tampil tanpa suara.
+    baru, n = re.subn(
+        r"(audio:\s*\{\s*vo:\s*\[\s*)(?:\n\s*)?",
+        lambda mm: mm.group(1) + "\n    " + entri,
+        teks,
+        count=1,
+    )
     if n:
         tulis_scene(d, baru)
 
