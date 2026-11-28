@@ -466,6 +466,34 @@ def detail(nama):
     }
 
 
+def _tulis_index(nama):
+    """Tulis index.html ke disk lewat `mf.py rakit` (bukan rakit() on-the-fly).
+
+    Penting: route /pratinjau/<nama> merakit on-the-fly, tapi URL live
+    (riset.evairo.fun/motion/<nama>) menyajikan FILE index.html statis. Tanpa
+    langkah ini, tombol pasang/cabut mengubah scene.html tapi halaman yang
+    dilihat user tidak berubah - frame & voice tetap pakai versi lama.
+    """
+    from pathlib import Path as _P
+
+    skrip = _P("/home/evairo176/.hermes/profiles/project/skills/motion-format/scripts/mf.py")
+    if not skrip.is_file():
+        return None
+    env = {
+        "HOME": "/home/evairo176",
+        "PATH": "/home/evairo176/tools/bin:/usr/local/bin:/usr/bin:/bin",
+        "MF_PROYEK_ROOT": str(ROOT),
+    }
+    try:
+        r = subprocess.run(
+            [sys.executable, str(skrip), "rakit", nama],
+            capture_output=True, text=True, timeout=300, env=env,
+        )
+        return (r.stdout or r.stderr or "").strip()[-300:]
+    except Exception as e:  # noqa: BLE001
+        return f"gagal rakit: {e}"
+
+
 def rakit(nama):
     """Gabung scene.html (HEAD+BODY+SCRIPT) + mesin core.html jadi HTML utuh."""
     d = aman(nama)
@@ -1474,6 +1502,7 @@ class H(BaseHTTPRequestHandler):
                 except ValueError as e:
                     return self._json({"galat": str(e)}, 400)
                 rakit(d.name)
+                _tulis_index(d.name)
                 return self._json({"ok": True, "hasil": hasil,
                                    "ringkas": aksi.ringkas(d, ROOT)})
 
@@ -1483,6 +1512,7 @@ class H(BaseHTTPRequestHandler):
                 except ValueError as e:
                     return self._json({"galat": str(e)}, 400)
                 rakit(d.name)
+                _tulis_index(d.name)
                 return self._json({"ok": True, "hasil": hasil,
                                    "ringkas": aksi.ringkas(d, ROOT)})
 
