@@ -1,0 +1,360 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body {
+    @apply font-sans;
+    background: var(--zy-canvas);
+    color: var(--zy-ink);
+    -webkit-font-smoothing: antialiased;
+    transition: background-color 220ms ease, color 220ms ease;
+  }
+  ::selection {
+    @apply bg-accent/30;
+  }
+}
+
+@layer components {
+  .shell {
+    @apply mx-auto w-full max-w-6xl px-5 sm:px-8;
+  }
+  .card {
+    @apply rounded-2xl border border-line bg-surface p-5;
+  }
+  .tag {
+    @apply rounded-md border border-line px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-white/50;
+  }
+  .lab-title {
+    @apply font-mono text-[11px] uppercase tracking-[0.24em] text-white/35;
+  }
+  .lab-h {
+    @apply mt-2 text-xl font-semibold tracking-tight sm:text-2xl;
+  }
+  .lab-note {
+    @apply mt-1.5 max-w-xl text-sm leading-relaxed text-white/45;
+  }
+}
+
+/* Scroll-driven: native CSS timeline, tanpa JS */
+@supports (animation-timeline: view()) {
+  .sd-rise {
+    animation: sd-rise linear both;
+    animation-timeline: view();
+    animation-range: entry 5% cover 38%;
+  }
+  .sd-bar {
+    animation: sd-bar linear both;
+    animation-timeline: scroll(root block);
+  }
+  @keyframes sd-rise {
+    from {
+      opacity: 0;
+      transform: translateY(46px) scale(0.97);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+  @keyframes sd-bar {
+    from {
+      transform: scaleX(0);
+    }
+    to {
+      transform: scaleX(1);
+    }
+  }
+}
+
+/* Fallback kalau browser belum dukung */
+@supports not (animation-timeline: view()) {
+  .sd-rise {
+    opacity: 1;
+  }
+}
+
+.marquee-mask {
+  mask-image: linear-gradient(to right, transparent, black 8%, black 92%, transparent);
+}
+
+.bento-glow::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  opacity: 0;
+  transition: opacity 260ms ease;
+  background: radial-gradient(
+    280px circle at var(--mx, 50%) var(--my, 50%),
+    rgba(89, 167, 235, 0.22),
+    transparent 65%
+  );
+  pointer-events: none;
+}
+
+.bento-glow:hover::after {
+  opacity: 1;
+}
+
+/* Kartu dashboard: sorot mengikuti kursor, tetap di dalam radius kartu */
+.dash-glow::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  opacity: 0;
+  transition: opacity 280ms ease;
+  background: radial-gradient(
+    240px circle at var(--mx, 50%) var(--my, 0%),
+    rgba(89, 167, 235, 0.16),
+    transparent 68%
+  );
+  pointer-events: none;
+}
+
+.dash-glow:hover::after {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+  .sd-rise {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
+
+/* ---------- Zyrouter: animasi telemetri ---------- */
+
+/* dot pulse ambient */
+@keyframes zy-ping {
+  0%   { transform: scale(1);   opacity: 0.65; }
+  70%  { transform: scale(2.2); opacity: 0; }
+  100% { transform: scale(2.2); opacity: 0; }
+}
+.zy-ping { animation: zy-ping 1.9s cubic-bezier(0, 0, 0.2, 1) infinite; }
+
+/* baris baru masuk: slide down + fade */
+@keyframes zy-row-in {
+  from { transform: translateY(-10px); opacity: 0; }
+  to   { transform: translateY(0);     opacity: 1; }
+}
+.zy-row-in { animation: zy-row-in 280ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+/* flash border kiri biru singkat */
+@keyframes zy-flash {
+  0%, 45% { box-shadow: inset 2px 0 0 0 #3B82F6, inset 0 0 22px rgba(59, 130, 246, 0.16); }
+  100%    { box-shadow: inset 2px 0 0 0 transparent, inset 0 0 0 0 transparent; }
+}
+.zy-flash { animation: zy-flash 1600ms ease-out both; }
+
+/* ---------- Bubble di belakang card kaca ---------- */
+/*
+ * Card pakai .zy-glass. Lapisan .zy-bubbles di belakangnya (z-index -1)
+ * berisi beberapa span bubble yang naik terus-menerus. Karena card
+ * semi-transparan + backdrop-blur, bubble cuma keliatan sebagai
+ * gumpalan cahaya lembut di balik kaca.
+ */
+/* ---------- Zyrouter: tokens tema ---------- */
+/*
+ * Satu set variabel semantik. Dark = default, light = override di
+ * [data-theme="light"]. Komponen pakai var(--zy-*) supaya gak ada
+ * dua salinan warna yang bisa drift.
+ */
+:root {
+  --zy-canvas: #070B14;
+  --zy-chrome: #0A0F1C;
+  --zy-panel: #0E1626;
+  --zy-panel-2: #0F1729;
+  --zy-elev: #141F36;
+  --zy-hair: #1E2B45;
+  --zy-hair-2: #182236;
+  --zy-hair-3: #141D2E;
+  --zy-hair-hi: #2E446E;
+  --zy-hover: #11192B;
+  --zy-chip: #0F172A;
+  --zy-chip-line: #1E293B;
+  --zy-badge-bg: #172544;
+  --zy-badge-line: #263E73;
+  --zy-badge-fg: #60A5FA;
+  --zy-btn: #111827;
+  --zy-btn-line: #1F2B42;
+  --zy-iconbtn: #11192C;
+  --zy-iconbtn-line: #1E2C47;
+  --zy-kbd-bg: #162036;
+  --zy-kbd-line: #243352;
+  --zy-ink: #F8FAFC;
+  --zy-ink-2: #E2E8F0;
+  --zy-mute: #94A3B8;
+  --zy-mute-2: #8B9BB4;
+  --zy-micro: #64748B;
+  --zy-micro-2: #5E708F;
+  --zy-group: #4E5E7A;
+  --zy-nav-idle: #5A6B89;
+  --zy-blue: #2563EB;
+  --zy-blue-2: #3B82F6;
+  --zy-blue-deep: #1D4ED8;
+  --zy-cyan: #38BDF8;
+  --zy-ok: #10B981;
+  --zy-ok-text: #34D399;
+  --zy-amber: #F59E0B;
+  --zy-rule: #142036;
+  --zy-blue-soft: rgba(37, 99, 235, 0.12);
+  --zy-blue-chip-line: rgba(59, 130, 246, 0.30);
+  --zy-active-bg: linear-gradient(90deg, #162544 0%, #121E38 100%);
+  --zy-active-line: #263F73;
+  --zy-glass-bg: linear-gradient(160deg, rgba(20, 31, 54, 0.52) 0%, rgba(14, 22, 38, 0.62) 100%);
+  --zy-glass-blur: blur(14px) saturate(140%);
+  --zy-shadow: 0 0 14px rgba(37, 99, 235, 0.45);
+  --zy-bubble-a: rgba(96, 165, 250, 0.42);
+  --zy-bubble-b: rgba(37, 99, 235, 0.20);
+  --zy-bubble-ring: rgba(147, 197, 253, 0.16);
+  --zy-canvas-glow: radial-gradient(circle at 50% 0%, rgba(37,99,235,0.10), transparent 62%);
+}
+
+html[data-theme="light"] {
+  --zy-canvas: #F1F4F9;
+  --zy-chrome: #FFFFFF;
+  --zy-panel: #FFFFFF;
+  --zy-panel-2: #F8FAFC;
+  --zy-elev: #F1F5FB;
+  --zy-hair: #C9D6E8;
+  --zy-hair-2: #D3DEEC;
+  --zy-hair-3: #DCE5F2;
+  --zy-hair-hi: #A8BFDD;
+  --zy-hover: #EEF3FB;
+  --zy-chip: #F1F5FB;
+  --zy-chip-line: #DCE3EF;
+  --zy-badge-bg: #E8EFFE;
+  --zy-badge-line: #BFD3F5;
+  --zy-badge-fg: #1D4ED8;
+  --zy-btn: #F7F9FD;
+  --zy-btn-line: #DCE3EF;
+  --zy-iconbtn: #F7F9FD;
+  --zy-iconbtn-line: #DCE3EF;
+  --zy-kbd-bg: #F1F5FB;
+  --zy-kbd-line: #DCE3EF;
+  --zy-ink: #0B1628;
+  --zy-ink-2: #1B2942;
+  --zy-mute: #55657F;
+  --zy-mute-2: #55657F;
+  --zy-micro: #64748B;
+  --zy-micro-2: #6B7B95;
+  --zy-group: #6B7B95;
+  --zy-nav-idle: #6B7B95;
+  --zy-blue: #2563EB;
+  --zy-blue-2: #1D4ED8;
+  --zy-blue-deep: #1D4ED8;
+  --zy-cyan: #0284C7;
+  --zy-ok: #059669;
+  --zy-ok-text: #047857;
+  --zy-amber: #B45309;
+  --zy-rule: #DDE5F1;
+  --zy-blue-soft: rgba(37, 99, 235, 0.09);
+  --zy-blue-chip-line: rgba(37, 99, 235, 0.26);
+  --zy-active-bg: linear-gradient(90deg, #E4EDFE 0%, #EEF3FC 100%);
+  --zy-active-line: #B9CFF2;
+  --zy-glass-bg: linear-gradient(160deg, rgba(255, 255, 255, 0.78) 0%, rgba(246, 249, 253, 0.86) 100%);
+  --zy-glass-blur: blur(14px) saturate(130%);
+  --zy-shadow: 0 0 14px rgba(37, 99, 235, 0.24);
+  --zy-bubble-a: rgba(59, 130, 246, 0.30);
+  --zy-bubble-b: rgba(37, 99, 235, 0.12);
+  --zy-bubble-ring: rgba(59, 130, 246, 0.12);
+  --zy-canvas-glow: radial-gradient(circle at 50% 0%, rgba(37,99,235,0.07), transparent 62%);
+}
+
+.zy-glass {
+  isolation: isolate;
+  background: var(--zy-glass-bg);
+  backdrop-filter: var(--zy-glass-blur);
+  -webkit-backdrop-filter: var(--zy-glass-blur);
+}
+
+/* Light mode: kaca di atas putih butuh bayangan tipis, glow biru malah kotor */
+html[data-theme="light"] .zy-glass {
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 4px 14px rgba(15, 23, 42, 0.05);
+}
+
+.zy-bubbles {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* root main content: satu lapisan bubble untuk seluruh workspace */
+.zy-bubbles-root {
+  z-index: 0 !important;
+  border-radius: 0;
+}
+
+.zy-bubbles > i {
+  position: absolute;
+  bottom: -25%;
+  display: block;
+  border-radius: 9999px;
+  background: radial-gradient(
+    circle at 32% 30%,
+    var(--zy-bubble-a),
+    var(--zy-bubble-b) 55%,
+    transparent 72%
+  );
+  /* border tipis bikin kesan gelembung, bukan cuma blob */
+  box-shadow: inset 0 0 12px var(--zy-bubble-ring);
+  animation: zy-bubble var(--dur, 14s) linear infinite;
+  animation-delay: var(--delay, 0s);
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+@keyframes zy-bubble {
+  0%   { transform: translate3d(0, 0, 0) scale(0.7);        opacity: 0; }
+  12%  { opacity: var(--peak, 0.55); }
+  50%  { transform: translate3d(var(--dx, 6px), -55%, 0) scale(1); opacity: var(--peak, 0.55); }
+  78%  { opacity: calc(var(--peak, 0.55) * 0.5); }
+  100% { transform: translate3d(calc(var(--dx, 6px) * -0.6), -128%, 0) scale(1.18); opacity: 0; }
+}
+
+/* root main content: bubble harus menempuh seluruh tinggi workspace */
+.zy-bubbles-root > i {
+  bottom: -12%;
+  animation-name: zy-bubble-rise;
+  animation-duration: var(--dur, 26s);
+}
+
+@keyframes zy-bubble-rise {
+  0%   { transform: translate3d(0, 0, 0) scale(0.62);          opacity: 0; }
+  8%   { opacity: var(--peak, 0.5); }
+  50%  { transform: translate3d(var(--dx, 10px), -60vh, 0) scale(1); opacity: var(--peak, 0.5); }
+  85%  { opacity: calc(var(--peak, 0.5) * 0.35); }
+  100% { transform: translate3d(calc(var(--dx, 10px) * -0.5), -125vh, 0) scale(1.22); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zy-bubbles > i { animation: none; opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zy-ping, .zy-row-in, .zy-flash { animation: none; }
+}
+
+/* pratinjau layar penuh: iframe penuhi layar, lepas plafon tinggi 62vh */
+div:fullscreen > .mf-pratinjau,
+div:fullscreen > iframe.mf-pratinjau {
+  height: 100% !important;
+  width: 100% !important;
+  max-height: 100vh !important;
+  max-width: 100vw !important;
+  min-height: 0 !important;
+  object-fit: contain;
+}
