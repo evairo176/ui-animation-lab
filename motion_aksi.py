@@ -288,11 +288,8 @@ def _pasang_audio_intro(d: Path, akar_proyek: Path, nama: str, dur: float) -> No
     # ("Halo, gua Klebet, ...") dulu ikut masuk kata.js dan muncul sebagai
     # subtitle nyasar di frame proyek setelah intro dicabut. Subtitle intro
     # memang dimatikan (gaya: 'mati'), jadi teksnya tidak dibutuhkan.
-    entri = (
-        f"    {{ src: 'assets/audio/vo-00-intro.mp3', at: 0 }},",
-        f" //@INTRO-AUDIO\n"
-    )
-    baru, n = re.subn(r"(audio:\s*\{\s*vo:\s*\[\s*\n)", r"\1" + entri, teks, count=1)
+    entri = "    { src: 'assets/audio/vo-00-intro.mp3', at: 0 }, //@INTRO-AUDIO\n"
+    baru, n = re.subn(r"(audio:\s*\{\s*vo:\s*\[\s*\n)", lambda mm: mm.group(1) + entri, teks, count=1)
     if n:
         tulis_scene(d, baru)
 
@@ -339,6 +336,68 @@ def _geser_kata_js(d: Path, delta: float) -> None:
         p.write_text(js, encoding="utf-8")
 
 
+def _buang_blok(teks: str, pola: str) -> str:
+    """Buang blok `pola` + badan `{...}` berdasarkan kurung kurawal SEIMBANG.
+
+    Regex `.*?` tidak bisa dipakai: berhenti di `}` pertama sehingga badan blok
+    yang punya `return;` / `if` di dalamnya ikut tertinggal. Sisa itu membuat
+    scene masih memakai `T_INTRO` padahal deklarasinya sudah dibuang.
+    """
+    m = re.search(pola, teks)
+    if not m:
+        return teks
+    # kurung kurawal PEMBUKA blok = `{` pertama SETELAH judul `if (...)`,
+    # bukan setelah pola penuh: pola boleh memuat `\{` penutup judul, dan
+    # badan blok sendiri sering punya `{` (mis. `if (x) {`).
+    i = teks.find("{", m.start())
+    if i < 0:
+        return teks
+    dalam, j = 0, i
+    while j < len(teks):
+        if teks[j] == "{":
+            dalam += 1
+        elif teks[j] == "}":
+            dalam -= 1
+            if dalam == 0:
+                break
+        j += 1
+    return teks[: m.start()] + "\n" + teks[j + 1 :].lstrip("\n")
+
+
+def _bersih_intro_sisa(teks: str) -> str:
+    """Buang sisa intro manual: helper klebet*, canvas intro, deklarasi T_INTRO."""
+    hasil = teks
+    for _ in range(60):
+        m = re.search(
+            r"\n[ \t]*(?:function\s+(klebet\w+)\s*\(|(?:var|let|const)\s+(klebet\w+)\s*=)",
+            hasil,
+        )
+        if not m:
+            break
+        awal = m.start()
+        i = hasil.find("{", m.end())
+        if i < 0:
+            break
+        dalam, j = 0, i
+        while j < len(hasil):
+            if hasil[j] == "{":
+                dalam += 1
+            elif hasil[j] == "}":
+                dalam -= 1
+                if dalam == 0:
+                    break
+            j += 1
+        akhir = j + 1
+        if hasil[akhir : akhir + 1] == ";":
+            akhir += 1
+        hasil = hasil[:awal] + hasil[akhir:]
+    hasil = re.sub(r"\n[ \t]*(?:var|let|const)\s+klebet(?:Cv|Ctx)\b[^\n]*\n", "\n", hasil)
+    hasil = re.sub(r"\bT_INTRO \+ ", "", hasil)
+    hasil = re.sub(r"\(t - T_INTRO\)", "t", hasil)
+    hasil = re.sub(r"\bT_INTRO\b", "0", hasil)
+    return hasil
+
+
 def cabut_intro(d: Path) -> dict:
     """Balikkan pasang_intro: buang blok + geser waktu kembali.
 
@@ -360,16 +419,20 @@ def cabut_intro(d: Path) -> dict:
         if "//@INTRO-MULAI" in kepala:
             kepala = kepala.split("//@INTRO-MULAI")[0]
         kepala = re.sub(r"^\s*\{[^\n]*//@INTRO-AUDIO\n", "", kepala, flags=re.M)
+        # PENTING: blok `if (t < T_INTRO)` disuntik ke `function frame(t)` yang
+        # letaknya SEBELUM `//@INTRO-MULAI` (definisi helper ditaruh sebelum
+        # `SCENE = {`). Jadi blok guard ada di `kepala`, bukan `ekor`. Dulu yang
+        # dibersihkan cuma `ekor` -> guard + pemanggilan klebet* tertinggal dan
+        # `intro_terpasang()` terus melapor intro masih terpasang.
+        # Urutan: buang blok guard SEBELUM _geser_waktu (geser mengubah angka
+        # di dalam blok sehingga pola bisa tidak cocok lagi).
+        kepala = _buang_blok(kepala, r"\n[ \t]*if \(t < T_INTRO\) \{")
+        kepala = re.sub(r"\n[ \t]*t = t - T_INTRO;\n", "\n", kepala)
+        kepala = _bersih_intro_sisa(kepala)
+        ekor = _buang_blok(ekor, r"\n[ \t]*if \(t < T_INTRO\) \{")
+        ekor = re.sub(r"\n[ \t]*t = t - T_INTRO;\n", "\n", ekor)
         ekor = _geser_waktu(ekor, -dur_intro)
-        ekor = re.sub(
-            r"\n\s*if \(t < T_INTRO\) \{.*?\n\s*\}\n\s*t = t - T_INTRO;\n",
-            "\n",
-            ekor,
-            flags=re.S,
-        )
-        ekor = re.sub(
-            r"\n\s*if \(t < T_INTRO\) \{.*?\n\s*\}\n", "\n", ekor, flags=re.S
-        )
+        ekor = _bersih_intro_sisa(ekor)
         hasil = kepala + ekor
     else:
         # jalur (b): intro manual. Buang guard dari frame(), offset T_INTRO,
@@ -380,47 +443,17 @@ def cabut_intro(d: Path) -> dict:
         # dulu ini menghasilkan dur 147.5 dan voice 8 detik terlalu awal.
         waktu_sudah_digeser = not re.search(r"\b(?:var|let|const)\s+T_INTRO\s*=", teks)
         hasil = re.sub(
-            r"\n[ \t]*//[^\n]*intro Klebet[^\n]*\n", "\n", teks, flags=re.I
-        )
-        hasil = re.sub(
-            r"\n[ \t]*if \(t < T_INTRO\) \{.*?\n[ \t]*\}\n", "\n", hasil, flags=re.S
-        )
+                r"\n[ \t]*//[^\n]*intro Klebet[^\n]*\n", "\n", teks, flags=re.I
+            )
+        # PENTING: `if (t < T_INTRO) { ... }` tidak boleh dibuang dengan `.*?` —
+        # non-greedy berhenti di `}` pertama (mis. `return;` di dalam blok), jadi
+        # badan blok ikut tinggal dan scene jadi `T_INTRO is not defined`.
+        # Buang berdasarkan kurung kurawal SEIMBANG.
+        hasil = _buang_blok(hasil, r"\n[ \t]*if \(t < T_INTRO\) \{")
         hasil = re.sub(r"\n[ \t]*t = t - T_INTRO;\n", "\n", hasil)
         hasil = re.sub(r"\n[ \t]*(?:var|let|const) T_INTRO = [0-9.]+;\n", "\n", hasil)
-        # buang blok helper: dari `function klebetX` / `const klebetX` sampai
-        # penutup kurung kurawal sejajar. Hapus per-fungsi supaya tidak makan kode lain.
-        for _ in range(60):
-            m = re.search(
-                r"\n[ \t]*(?:function\s+(klebet\w+)\s*\(|(?:var|let|const)\s+(klebet\w+)\s*=)",
-                hasil,
-            )
-            if not m:
-                break
-            awal = m.start()
-            i = hasil.find("{", m.end())
-            if i < 0:
-                break
-            dalam, j = 0, i
-            while j < len(hasil):
-                if hasil[j] == "{":
-                    dalam += 1
-                elif hasil[j] == "}":
-                    dalam -= 1
-                    if dalam == 0:
-                        break
-                j += 1
-            akhir = j + 1
-            if hasil[akhir : akhir + 1] == ";":
-                akhir += 1
-            hasil = hasil[:awal] + hasil[akhir:]
-        # buang deklarasi canvas intro (klebetCv / klebetCtx)
-        hasil = re.sub(r"\n[ \t]*(?:var|let|const)\s+klebetCv\b[^\n]*\n", "\n", hasil)
-        hasil = re.sub(r"\n[ \t]*(?:var|let|const)\s+klebetCtx\b[^\n]*\n", "\n", hasil)
-        # sisa `T_INTRO` di kode papan (timing internal papan di-offset T_INTRO).
-        # Setelah intro dicabut nilainya 0, jadi buang referensinya utuh.
-        hasil = re.sub(r"\bT_INTRO \+ ", "", hasil)
-        hasil = re.sub(r"\(t - T_INTRO\)", "t", hasil)
-        hasil = re.sub(r"\bT_INTRO\b", "0", hasil)
+        hasil = _bersih_intro_sisa(hasil)
+        hasil = re.sub(r"\n[ \t]*(?:var|let|const) T_INTRO = [0-9.]+;\n", "\n", hasil)
         hasil = re.sub(r"\n[ \t]*//[^\n]*(?:intro-klebet|di-offset)[^\n]*\n", "\n", hasil, flags=re.I)
         if not waktu_sudah_digeser:
             hasil = _geser_waktu(hasil, -dur_intro)
