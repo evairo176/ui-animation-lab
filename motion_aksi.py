@@ -227,6 +227,7 @@ def pasang_intro(d: Path, nama_intro: str, akar_proyek: Path) -> dict:
         raise ValueError("SCENE tidak punya method frame(t)")
     blok_intro = (
         "    if (t < T_INTRO) {\n"
+        "      if (klebetCv.style.visibility === 'hidden') klebetCv.style.visibility = 'visible';\n"
         "      klebetCtx.clearRect(0, 0, W, H);\n"
         "      klebetLatar(klebetCtx, t);\n"
         "      klebetAvatar(klebetCtx, W * 0.5, H * 0.23, t);\n"
@@ -239,6 +240,10 @@ def pasang_intro(d: Path, nama_intro: str, akar_proyek: Path) -> dict:
         f"      {ctx}.drawImage(klebetCv, 0, 0);\n"
         "      return;\n"
         "    }\n"
+        "    // intro selesai: canvas intro WAJIB disembunyikan. klebetCv ditambahkan\n"
+        "    // ke #stage SESUDAH papanCv, jadi tanpa z-index dia menumpuk di atas dan\n"
+        "    // menutupi frame proyek selamanya (frame proyek tergambar tapi tak terlihat).\n"
+        "    if (klebetCv.style.visibility !== 'hidden') klebetCv.style.visibility = 'hidden';\n"
         "    t = t - T_INTRO;\n"
     )
     pos = i_scene + m_frame.end()
