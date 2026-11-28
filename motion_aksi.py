@@ -12,6 +12,7 @@ Dua aksi:
 from __future__ import annotations
 
 import re
+import shutil
 from pathlib import Path
 
 PENANDA_INTRO = "//@INTRO:"
@@ -178,7 +179,7 @@ def pasang_intro(d: Path, nama_intro: str, akar_proyek: Path) -> dict:
     #    +dur_intro (lihat _geser_kata_js) supaya kata pertama proyek jatuh
     #    setelah intro, dan `MF_SUB_TUNDA` dipakai mesin untuk mematikan sub
     #    selama t < T_INTRO (lihat patch core di bawah).
-    if "if (t < T_INTRO)" in teks:
+    if "if (t < T_INTRO)" in teks or "t = t - T_INTRO" in teks:
         raise ValueError(
             "frame() sudah punya blok intro padahal penanda hilang - scene rusak, "
             "cabut manual dulu"
@@ -211,6 +212,10 @@ def pasang_intro(d: Path, nama_intro: str, akar_proyek: Path) -> dict:
     #        ambang mati subtitle selama intro (lihat patch subFrame).
     _geser_kata_js(d, dur_intro)
 
+    # 5. audio intro: tanpa ini intro tampil TANPA suara. Salin MP3 ke
+    #    assets/audio dan sisipkan ke audio.vo paling depan dengan at:0.
+    _pasang_audio_intro(d, akar_proyek, nama_intro, dur_intro)
+
     tulis_scene(d, teks)
     return {
         "intro": nama_intro,
@@ -218,6 +223,44 @@ def pasang_intro(d: Path, nama_intro: str, akar_proyek: Path) -> dict:
         "dur_lama": dur_lama,
         "dur_baru": dur_lama + dur_intro,
     }
+
+
+def _pasang_audio_intro(d: Path, akar_proyek: Path, nama: str, dur: float) -> None:
+    """Salin VO intro ke proyek + sisip entri audio.vo pertama di scene.html.
+
+    Intro tanpa VO = layar bergerak tanpa suara. Idempoten lewat penanda
+    `//@INTRO-AUDIO` di baris entri.
+    """
+    src_scene = akar_proyek / nama / "scene.html"
+    if not src_scene.is_file():
+        return
+    m = re.search(
+        r"audio:\s*\{\s*vo:\s*\[\s*\{\s*src:\s*'([^']+)'\s*,\s*at:\s*[0-9.]+\s*,"
+        r"\s*teks:\s*\"([^\"]*)\"",
+        src_scene.read_text(encoding="utf-8"),
+    )
+    if not m:
+        return
+    src_rel, teks_vo = m.group(1), m.group(2)
+
+    berkas_src = akar_proyek / nama / src_rel
+    if not berkas_src.is_file():
+        return
+    tujuan = d / "assets" / "audio" / "vo-00-intro.mp3"
+    tujuan.parent.mkdir(parents=True, exist_ok=True)
+    if not tujuan.is_file() or tujuan.stat().st_size != berkas_src.stat().st_size:
+        shutil.copy2(berkas_src, tujuan)
+
+    teks = baca_scene(d)
+    if "//@INTRO-AUDIO" in teks:
+        return
+    entri = (
+        f"    {{ src: 'assets/audio/vo-00-intro.mp3', at: 0, teks: \"{teks_vo}\" }},"
+        f" //@INTRO-AUDIO\n"
+    )
+    baru, n = re.subn(r"(audio:\s*\{\s*vo:\s*\[\s*\n)", r"\1" + entri, teks, count=1)
+    if n:
+        tulis_scene(d, baru)
 
 
 def _geser_kata_js(d: Path, delta: float) -> None:
@@ -288,7 +331,10 @@ def cabut_intro(d: Path) -> dict:
     ekor = re.sub(
         r"\n\s*if \(t < T_INTRO\) \{.*?\n\s*\}\n", "\n", ekor, flags=re.S
     )
+    # buang entri audio intro (baris penanda //@INTRO-AUDIO) + MP3-nya
+    kepala = re.sub(r"^\s*\{[^\n]*//@INTRO-AUDIO\n", "", kepala, flags=re.M)
     tulis_scene(d, kepala + ekor)
+    (d / "assets" / "audio" / "vo-00-intro.mp3").unlink(missing_ok=True)
     if dur_intro:
         _geser_kata_js(d, -dur_intro)
     return {"dicabut": nama, "dur_intro": dur_intro}
