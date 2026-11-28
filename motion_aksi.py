@@ -172,6 +172,20 @@ def pasang_intro(d: Path, nama_intro: str, akar_proyek: Path) -> dict:
     kepala, _, ekor = teks.partition("//@INTRO-SELESAI\n")
     ekor = _geser_waktu(ekor, dur_intro)
     teks = kepala + "//@INTRO-SELESAI\n" + ekor
+    # deklarasi klebetCv/klebetCtx bisa dobel kalau scene pernah dipasang-cabut
+    # manual; `var` dobel = canvas intro ganda. Sisakan yang pertama.
+    for _var in ("klebetCv", "klebetCtx"):
+        pola = rf"^[ \t]*var[ \t]+{_var}\b[^\n]*\n"
+        if len(re.findall(pola, teks, flags=re.M)) > 1:
+            _sisa = [True]
+
+            def _kunci(m, _v=_var, _s=_sisa):
+                if _s[0]:
+                    _s[0] = False
+                    return m.group(0)
+                return ""
+
+            teks = re.sub(pola, _kunci, teks, flags=re.M)
 
     # 3. frame(): gambar intro ke canvas terpisah lalu tempel ke canvas utama.
     #    `subFrame(t)` dipanggil MESIN terpisah dari SCENE.frame, jadi `return`
@@ -184,6 +198,14 @@ def pasang_intro(d: Path, nama_intro: str, akar_proyek: Path) -> dict:
             "frame() sudah punya blok intro padahal penanda hilang - scene rusak, "
             "cabut manual dulu"
         )
+    # nama context canvas utama berbeda per proyek: `X`, `papanCtx`, `ctx`, ...
+    # Tebak dari deklarasi nyata supaya blok intro tidak pakai nama hantu (`X is
+    # not defined` di scene yang canvas-nya bernama papanCtx).
+    m_ctx = re.search(
+        r"\b(?:var|let|const)\s+(\w*[Cc]tx)\s*=\s*\w+\.getContext\(\s*['\"]2d['\"]\s*\)",
+        teks,
+    )
+    ctx = m_ctx.group(1) if m_ctx else "X"
     teks = re.sub(
         r"(frame\(t\)\s*\{\s*\n)",
         "\\1"
@@ -195,9 +217,9 @@ def pasang_intro(d: Path, nama_intro: str, akar_proyek: Path) -> dict:
         "      klebetKartu(klebetCtx, t);\n"
         "      klebetTerminal(klebetCtx, t);\n"
         "      klebetVignette(klebetCtx, t);\n"
-        "      X.setTransform(1, 0, 0, 1, 0, 0);\n"
-        "      X.clearRect(0, 0, W, H);\n"
-        "      X.drawImage(klebetCv, 0, 0);\n"
+        f"      {ctx}.setTransform(1, 0, 0, 1, 0, 0);\n"
+        f"      {ctx}.clearRect(0, 0, W, H);\n"
+        f"      {ctx}.drawImage(klebetCv, 0, 0);\n"
         "      return;\n"
         "    }\n"
         "    t = t - T_INTRO;\n",
@@ -214,9 +236,12 @@ def pasang_intro(d: Path, nama_intro: str, akar_proyek: Path) -> dict:
 
     # 5. audio intro: tanpa ini intro tampil TANPA suara. Salin MP3 ke
     #    assets/audio dan sisipkan ke audio.vo paling depan dengan at:0.
+    #    PENTING: tulis scene DULU, baru sisip audio. _pasang_audio_intro baca
+    #    dari disk; kalau dipanggil sebelum tulis_scene, entri audio tertimpa
+    #    oleh `teks` lama (bug: intro tampil tanpa suara).
+    tulis_scene(d, teks)
     _pasang_audio_intro(d, akar_proyek, nama_intro, dur_intro)
 
-    tulis_scene(d, teks)
     return {
         "intro": nama_intro,
         "dur_intro": dur_intro,
@@ -306,35 +331,96 @@ def _geser_kata_js(d: Path, delta: float) -> None:
 
 
 def cabut_intro(d: Path) -> dict:
-    """Balikkan pasang_intro: buang blok + geser waktu kembali."""
+    """Balikkan pasang_intro: buang blok + geser waktu kembali.
+
+    Dua jalur: (a) scene berpenanda `//@INTRO-MULAI/SELESAI` hasil pasang_intro,
+    (b) scene intro manual lama (cuma `T_INTRO` + `klebet*`). Jalur (b) penting
+    karena `partition` pada marker yang tidak ada menghasilkan ekor kosong, dan
+    regex pembersih jadi tidak pernah jalan - dulu cabut "sukses" tapi file
+    tidak berubah sama sekali.
+    """
     teks = baca_scene(d)
     nama = intro_terpasang(teks)
     if not nama:
         raise ValueError("proyek tidak punya intro")
 
-    kepala, _, ekor = teks.partition("//@INTRO-SELESAI\n")
-    if "//@INTRO-MULAI" in kepala:
-        kepala = kepala.split("//@INTRO-MULAI")[0]
-
     dur_intro = KATALOG_INTRO.get(nama, {}).get("dur", 0.0)
-    ekor = _geser_waktu(ekor, -dur_intro)
 
-    # buang SEMUA blok render intro di frame() - dulu cuma yang pertama, sisa
-    # blok kedua bikin `T_INTRO is not defined` setelah T_INTRO ikut terhapus.
-    ekor = re.sub(
-        r"\n\s*if \(t < T_INTRO\) \{.*?\n\s*\}\n\s*t = t - T_INTRO;\n",
-        "\n",
-        ekor,
-        flags=re.S,
-    )
-    # bersihkan sisa kalau ada varian tanpa return
-    ekor = re.sub(
-        r"\n\s*if \(t < T_INTRO\) \{.*?\n\s*\}\n", "\n", ekor, flags=re.S
-    )
-    # buang entri audio intro (baris penanda //@INTRO-AUDIO) + MP3-nya
-    kepala = re.sub(r"^\s*\{[^\n]*//@INTRO-AUDIO\n", "", kepala, flags=re.M)
-    tulis_scene(d, kepala + ekor)
+    if "//@INTRO-SELESAI" in teks:
+        kepala, _, ekor = teks.partition("//@INTRO-SELESAI\n")
+        if "//@INTRO-MULAI" in kepala:
+            kepala = kepala.split("//@INTRO-MULAI")[0]
+        kepala = re.sub(r"^\s*\{[^\n]*//@INTRO-AUDIO\n", "", kepala, flags=re.M)
+        ekor = _geser_waktu(ekor, -dur_intro)
+        ekor = re.sub(
+            r"\n\s*if \(t < T_INTRO\) \{.*?\n\s*\}\n\s*t = t - T_INTRO;\n",
+            "\n",
+            ekor,
+            flags=re.S,
+        )
+        ekor = re.sub(
+            r"\n\s*if \(t < T_INTRO\) \{.*?\n\s*\}\n", "\n", ekor, flags=re.S
+        )
+        hasil = kepala + ekor
+    else:
+        # jalur (b): intro manual. Buang guard dari frame(), offset T_INTRO,
+        # deklarasi T_INTRO, dan seluruh helper klebet*, lalu geser waktu balik.
+        hasil = re.sub(
+            r"\n[ \t]*//[^\n]*intro Klebet[^\n]*\n", "\n", teks, flags=re.I
+        )
+        hasil = re.sub(
+            r"\n[ \t]*if \(t < T_INTRO\) \{.*?\n[ \t]*\}\n", "\n", hasil, flags=re.S
+        )
+        hasil = re.sub(r"\n[ \t]*t = t - T_INTRO;\n", "\n", hasil)
+        hasil = re.sub(r"\n[ \t]*(?:var|let|const) T_INTRO = [0-9.]+;\n", "\n", hasil)
+        # buang blok helper: dari `function klebetX` / `const klebetX` sampai
+        # penutup kurung kurawal sejajar. Hapus per-fungsi supaya tidak makan kode lain.
+        for _ in range(60):
+            m = re.search(
+                r"\n[ \t]*(?:function\s+(klebet\w+)\s*\(|(?:var|let|const)\s+(klebet\w+)\s*=)",
+                hasil,
+            )
+            if not m:
+                break
+            awal = m.start()
+            i = hasil.find("{", m.end())
+            if i < 0:
+                break
+            dalam, j = 0, i
+            while j < len(hasil):
+                if hasil[j] == "{":
+                    dalam += 1
+                elif hasil[j] == "}":
+                    dalam -= 1
+                    if dalam == 0:
+                        break
+                j += 1
+            akhir = j + 1
+            if hasil[akhir : akhir + 1] == ";":
+                akhir += 1
+            hasil = hasil[:awal] + hasil[akhir:]
+        # buang deklarasi canvas intro (klebetCv / klebetCtx)
+        hasil = re.sub(r"\n[ \t]*(?:var|let|const)\s+klebetCv\b[^\n]*\n", "\n", hasil)
+        hasil = re.sub(r"\n[ \t]*(?:var|let|const)\s+klebetCtx\b[^\n]*\n", "\n", hasil)
+        # sisa `T_INTRO` di kode papan (timing internal papan di-offset T_INTRO).
+        # Setelah intro dicabut nilainya 0, jadi buang referensinya utuh.
+        hasil = re.sub(r"\bT_INTRO \+ ", "", hasil)
+        hasil = re.sub(r"\(t - T_INTRO\)", "t", hasil)
+        hasil = re.sub(r"\bT_INTRO\b", "0", hasil)
+        hasil = re.sub(r"\n[ \t]*//[^\n]*(?:intro-klebet|di-offset)[^\n]*\n", "\n", hasil, flags=re.I)
+        hasil = _geser_waktu(hasil, -dur_intro)
+        hasil = re.sub(r"^\s*\{[^\n]*//@INTRO-AUDIO\n", "", hasil, flags=re.M)
+
+    tulis_scene(d, hasil)
+    # sapu bersih semua bentuk entri VO intro, di kepala MAUPUN ekor.
+    # Baris audio.vo sering berada setelah //@INTRO-SELESAI, jadi regex yang
+    # cuma jalan di `kepala` meninggalkan entri hantu (dobel suara saat pasang ulang).
+    t2 = baca_scene(d)
+    t3 = re.sub(r"^\s*\{[^\n]*vo-(?:00-)?intro\.mp3[^\n]*\n", "", t2, flags=re.M)
+    if t3 != t2:
+        tulis_scene(d, t3)
     (d / "assets" / "audio" / "vo-00-intro.mp3").unlink(missing_ok=True)
+    (d / "assets" / "audio" / "vo-intro.mp3").unlink(missing_ok=True)
     if dur_intro:
         _geser_kata_js(d, -dur_intro)
     return {"dicabut": nama, "dur_intro": dur_intro}
