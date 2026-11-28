@@ -210,9 +210,22 @@ def pasang_intro(d: Path, nama_intro: str, akar_proyek: Path) -> dict:
         teks,
     )
     ctx = m_ctx.group(1) if m_ctx else "X"
-    teks = re.sub(
-        r"(frame\(t\)\s*\{\s*\n)",
-        "\\1"
+    # PENTING: yang dipanggil mesin adalah `SCENE_.frame(t)` (lihat core:
+    # `function frame(t){SCENE_.frame&&SCENE_.frame(t);...}`), BUKAN
+    # `function frame(t)` top-level. Scene boleh punya `function frame(t)`
+    # yatim (wrapper lama) dan regex `frame\(t\) \{` akan menangkap yang
+    # PERTAMA = wrapper yatim -> blok intro tidak pernah dieksekusi dan
+    # frame proyek jalan dari t=0. Jadi sisip ke `frame(t) {` SETELAH
+    # `var SCENE = {`.
+    i_scene = teks.find("var SCENE = {")
+    if i_scene < 0:
+        i_scene = teks.find("SCENE = {")
+    if i_scene < 0:
+        raise ValueError("scene tidak punya `SCENE = {`")
+    m_frame = re.search(r"frame\(t\)\s*\{\s*\n", teks[i_scene:])
+    if not m_frame:
+        raise ValueError("SCENE tidak punya method frame(t)")
+    blok_intro = (
         "    if (t < T_INTRO) {\n"
         "      klebetCtx.clearRect(0, 0, W, H);\n"
         "      klebetLatar(klebetCtx, t);\n"
@@ -226,10 +239,10 @@ def pasang_intro(d: Path, nama_intro: str, akar_proyek: Path) -> dict:
         f"      {ctx}.drawImage(klebetCv, 0, 0);\n"
         "      return;\n"
         "    }\n"
-        "    t = t - T_INTRO;\n",
-        teks,
-        count=1,
+        "    t = t - T_INTRO;\n"
     )
+    pos = i_scene + m_frame.end()
+    teks = teks[:pos] + blok_intro + teks[pos:]
 
     # 4. subtitle intro: mesin memanggil subFrame(t) TERPISAH dari SCENE.frame,
     #    jadi `return` di frame() tidak mematikan subtitle. Dua langkah:
@@ -328,9 +341,12 @@ def _geser_kata_js(d: Path, delta: float) -> None:
         lambda x: f"{x.group(1)}{float(x.group(2)) + delta:g}",
         js,
     )
-    # format Gemini: {i, w, t, e, s}
+    # format Gemini: {i, w, t, e, s}. Kunci boleh berkutip (`"t": 0.45`) atau
+    # tidak (`t: 0.45`) - JSON.stringify selalu menulis kutip, jadi kutip WAJIB
+    # diterima. Dulu pola `\bt\s*:` tidak cocok pada `"t":` -> kata.js tidak
+    # pernah tergeser dan subtitle proyek muncul di tengah intro.
     js = re.sub(
-        r'(\bt\s*:\s*)(-?[0-9]*\.?[0-9]+)(\s*,\s*e\s*:\s*)(-?[0-9]*\.?[0-9]+)',
+        r'("?t"?\s*:\s*)(-?[0-9]*\.?[0-9]+)(\s*,\s*"?e"?\s*:\s*)(-?[0-9]*\.?[0-9]+)',
         lambda x: (
             f"{x.group(1)}{float(x.group(2)) + delta:g}"
             f"{x.group(3)}{float(x.group(4)) + delta:g}"
