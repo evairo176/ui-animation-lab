@@ -4,6 +4,8 @@ import {
   SideProyek, StatusPipeline, Timeline, Topbar,
 } from "./bagian.jsx";
 import { RenderLokal } from "./RenderLokal.jsx";
+import { ModalAksi } from "./ModalAksi.jsx";
+import { useAksi } from "./use-aksi.js";
 
 /** Editor visual: preview scene.html + timeline + naskah + status langkah. Render doang. */
 export function Halaman(props) {
@@ -14,7 +16,7 @@ export function Halaman(props) {
     unggah, kirimZip,
     pilih, togglePilih, pilihSemua, kosongkanPilih, hapusTerpilih, hapus,
     cari, setCari, segarkan, srcPratinjau, katalog,
-    tema, toggleTema,
+    tema, toggleTema, naikkanRakit,
   } = props;
 
   // peta nama -> baris DB, biar sidebar bisa tampilkan judul/durasi/frame tanpa fetch per item
@@ -24,6 +26,13 @@ export function Halaman(props) {
 
   const durasi = detail?.meta?.durasi;
   const [daftarBuka, setDaftarBuka] = useState(false);
+
+  // aksi lanjutan (intro reusable + speed). Setelah sukses, detail & preview
+  // dimuat ulang supaya durasi/timeline yang tampil ikut berubah.
+  const aksi = useAksi(dipilih, () => {
+    naikkanRakit?.();   // paksa iframe ambil index.html hasil rakit baru
+    segarkan?.();
+  });
 
   return (
     <Bingkai>
@@ -55,6 +64,8 @@ export function Halaman(props) {
           onSegarkan={segarkan}
           muat={muat}
           onBukaDaftar={() => setDaftarBuka(true)}
+          onAksi={aksi.bukaModal}
+          aksiAda={Boolean(dipilih)}
         />
 
         <main className="relative min-h-0 flex-1 overflow-y-auto bg-[var(--zy-canvas)] px-3 py-3 lg:px-5">
@@ -121,6 +132,8 @@ export function Halaman(props) {
           </div>
         </main>
       </Kolom>
+
+      <ModalAksi nama={dipilih} aksi={aksi} />
     </Bingkai>
   );
 }

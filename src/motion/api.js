@@ -82,3 +82,26 @@ export async function stopRender(nama) {
   if (!r.ok) throw new Error(j.galat || `HTTP ${r.status}`);
   return j;
 }
+
+/** Ringkasan aksi lanjutan: intro terpasang, daftar intro, speed aktif. */
+export const ambilAksi = (nama) => minta(`/aksi/${encodeURIComponent(nama)}`);
+
+async function kirimAksi(nama, jenis, isi) {
+  const r = await fetch(`${BASE}/aksi/${encodeURIComponent(nama)}/${jenis}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(isi || {}),
+  });
+  const j = await r.json().catch(() => ({ galat: "respons bukan JSON" }));
+  if (!r.ok) throw new Error(j.galat || `HTTP ${r.status}`);
+  return j;
+}
+
+/** Sisip intro di awal proyek lalu geser seluruh waktu. */
+export const pasangIntro = (nama, intro) => kirimAksi(nama, "intro", { nama: intro });
+
+/** Cabut intro yang terpasang (tanpa argumen = cabut). */
+export const cabutIntro = (nama) => kirimAksi(nama, "intro", {});
+
+/** Atur laju pemutaran: 1, 2, 4, 8, 12. */
+export const aturSpeed = (nama, faktor) => kirimAksi(nama, "speed", { faktor });

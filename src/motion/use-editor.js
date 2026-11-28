@@ -116,6 +116,10 @@ export function useEditor() {
 
   // pratinjau ikut waktu, tapi iframe cuma reload tiap 250ms biar gak badai request
   const [detikIframe, setDetikIframe] = useState(0);
+  // penanda rakit ulang: aksi (intro/speed) membangun ulang index.html, iframe
+  // harus ambil versi baru. Tanpa ini iframe memutar index.html lama yang bisa
+  // setengah jadi -> "T_INTRO is not defined".
+  const [versiRakit, setVersiRakit] = useState(0);
   useEffect(() => {
     const id = setTimeout(() => setDetikIframe(detik), 250);
     return () => clearTimeout(id);
@@ -123,8 +127,8 @@ export function useEditor() {
 
   const srcPratinjau = useMemo(() => {
     if (!dipilih) return null;
-    return `${urlPratinjau(dipilih)}?t=${detikIframe.toFixed(2)}`;
-  }, [dipilih, detikIframe]);
+    return `${urlPratinjau(dipilih)}?t=${detikIframe.toFixed(2)}&r=${versiRakit}`;
+  }, [dipilih, detikIframe, versiRakit]);
 
   const saring = useMemo(() => {
     const q = cari.trim().toLowerCase();
@@ -307,6 +311,7 @@ export function useEditor() {
     unggah, kirimZip, buat, buatLangkah,
     pilih, togglePilih, pilihSemua, kosongkanPilih, hapusTerpilih, hapus,
     cari, setCari, segarkan, srcPratinjau, frameRef,
+    naikkanRakit: () => setVersiRakit((v) => v + 1),
     tema, toggleTema: () => setTema((t) => (t === "dark" ? "light" : "dark")),
   };
 }

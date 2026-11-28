@@ -34,6 +34,10 @@ _spec = _ilu.spec_from_file_location("motion_db", Path(__file__).resolve().paren
 mdb = _ilu.module_from_spec(_spec)
 _spec.loader.exec_module(mdb)
 
+# aksi lanjutan (sisip intro / speed ramp). Namanya pakai strip di disk?
+# Tidak - file-nya `motion_aksi.py`, import biasa karena sudah di sys.path.
+import motion_aksi as aksi
+
 
 def db_simpan(nama):
     """Refresh satu proyek ke DB dari keadaan disk. Diam kalau proyek tidak ada."""
@@ -1320,6 +1324,13 @@ class H(BaseHTTPRequestHandler):
                 "root": str(ROOT),
             })
 
+        # /api/motion/aksi/<nama> -> ringkasan intro & speed terpasang
+        if len(bagian) == 4 and bagian[:3] == ["api", "motion", "aksi"]:
+            d = aman(bagian[3])
+            if not d:
+                return self._json({"galat": "proyek tidak ada"}, 404)
+            return self._json({"ok": True, "hasil": aksi.ringkas(d, ROOT)})
+
         return self._json({"galat": "rute tidak ada"}, 404)
 
     # ---------- hapus proyek ----------
@@ -1439,6 +1450,43 @@ class H(BaseHTTPRequestHandler):
             if not d:
                 return self._json({"galat": "proyek tidak ada"}, 404)
             return self._json({"ok": True, "hasil": kata_stop(d.name)})
+
+        # /api/motion/aksi/<nama>            -> ringkasan intro & speed terpasang
+        # /api/motion/aksi/<nama>/intro      {nama}  -> sisip / cabut intro
+        # /api/motion/aksi/<nama>/speed      {faktor} -> atur laju
+        if len(bagian) >= 4 and bagian[:3] == ["api", "motion", "aksi"]:
+            d = aman(bagian[3])
+            if not d:
+                return self._json({"galat": "proyek tidak ada"}, 404)
+
+            if len(bagian) == 4:
+                return self._json({"ok": True, "hasil": aksi.ringkas(d, ROOT)})
+
+            jenis = bagian[4]
+            b = _body()
+
+            if jenis == "intro":
+                try:
+                    if b.get("nama"):
+                        hasil = aksi.pasang_intro(d, b["nama"], ROOT)
+                    else:
+                        hasil = aksi.cabut_intro(d)
+                except ValueError as e:
+                    return self._json({"galat": str(e)}, 400)
+                rakit(d.name)
+                return self._json({"ok": True, "hasil": hasil,
+                                   "ringkas": aksi.ringkas(d, ROOT)})
+
+            if jenis == "speed":
+                try:
+                    hasil = aksi.pasang_speed(d, b.get("faktor", 1))
+                except ValueError as e:
+                    return self._json({"galat": str(e)}, 400)
+                rakit(d.name)
+                return self._json({"ok": True, "hasil": hasil,
+                                   "ringkas": aksi.ringkas(d, ROOT)})
+
+            return self._json({"galat": f"aksi tidak dikenal: {jenis}"}, 404)
 
         # /api/motion/buat/<nama>/<langkah>
         if len(bagian) == 5 and bagian[:3] == ["api", "motion", "buat"]:

@@ -16,7 +16,7 @@ export function Kolom({ children }) {
   return <div className="flex min-w-0 flex-1 flex-col">{children}</div>;
 }
 
-export function Topbar({ judul, sub, tema, onTema, onSegarkan, muat, onBukaDaftar }) {
+export function Topbar({ judul, sub, tema, onTema, onSegarkan, muat, onBukaDaftar, onAksi, aksiAda }) {
   return (
     <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-[var(--zy-hair-2)] bg-[var(--zy-chrome)] px-3 lg:px-5">
       <div className="flex min-w-0 items-center gap-3">
@@ -46,6 +46,18 @@ export function Topbar({ judul, sub, tema, onTema, onSegarkan, muat, onBukaDafta
       </div>
 
       <div className="flex shrink-0 items-center gap-2">
+        {onAksi && (
+          <button
+            type="button"
+            onClick={onAksi}
+            disabled={!aksiAda}
+            title="sisip intro / atur kecepatan"
+            className="flex h-[30px] items-center gap-1.5 rounded-[7px] border border-[var(--zy-blue-chip-line)] bg-[var(--zy-chip)] px-2.5 text-[11px] font-semibold text-[var(--zy-blue-2)] transition hover:brightness-110 disabled:opacity-40"
+          >
+            <ZIcon name="sparkles" size={13} />
+            aksi
+          </button>
+        )}
         <button
           type="button"
           onClick={onSegarkan}
