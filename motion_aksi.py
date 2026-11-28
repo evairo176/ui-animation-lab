@@ -59,7 +59,11 @@ def intro_terpasang(teks: str) -> str | None:
     m = re.search(re.escape(PENANDA_INTRO) + r"([a-z0-9\-_]+)", teks)
     if m:
         return m.group(1)
-    if re.search(r"\bvar T_INTRO\s*=", teks) and "klebetLatar(" in teks:
+    # pola manual lama. JANGAN syaratkan `var T_INTRO =`: cabut_intro versi lama
+    # menghapus deklarasinya lebih dulu lalu gagal membuang guard, jadi scene
+    # setengah-rusak punya guard `t < T_INTRO` tanpa deklarasi. Kalau deteksi
+    # menolak kondisi itu, cabut tidak bisa memperbaiki scene yang dia rusaki.
+    if "klebetLatar(" in teks or "if (t < T_INTRO)" in teks or "t = t - T_INTRO" in teks:
         return "intro-klebet"
     return None
 
@@ -365,6 +369,11 @@ def cabut_intro(d: Path) -> dict:
     else:
         # jalur (b): intro manual. Buang guard dari frame(), offset T_INTRO,
         # deklarasi T_INTRO, dan seluruh helper klebet*, lalu geser waktu balik.
+        # Penting: kalau `var T_INTRO = ...` SUDAH hilang, berarti cabut_intro
+        # versi lama sempat menghapus deklarasinya (dan menggeser dur+audio)
+        # sebelum gagal membuang guard. Jangan geser waktu untuk kedua kalinya -
+        # dulu ini menghasilkan dur 147.5 dan voice 8 detik terlalu awal.
+        waktu_sudah_digeser = not re.search(r"\b(?:var|let|const)\s+T_INTRO\s*=", teks)
         hasil = re.sub(
             r"\n[ \t]*//[^\n]*intro Klebet[^\n]*\n", "\n", teks, flags=re.I
         )
@@ -408,7 +417,8 @@ def cabut_intro(d: Path) -> dict:
         hasil = re.sub(r"\(t - T_INTRO\)", "t", hasil)
         hasil = re.sub(r"\bT_INTRO\b", "0", hasil)
         hasil = re.sub(r"\n[ \t]*//[^\n]*(?:intro-klebet|di-offset)[^\n]*\n", "\n", hasil, flags=re.I)
-        hasil = _geser_waktu(hasil, -dur_intro)
+        if not waktu_sudah_digeser:
+            hasil = _geser_waktu(hasil, -dur_intro)
         hasil = re.sub(r"^\s*\{[^\n]*//@INTRO-AUDIO\n", "", hasil, flags=re.M)
 
     tulis_scene(d, hasil)
