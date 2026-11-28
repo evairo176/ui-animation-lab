@@ -972,7 +972,16 @@ export function StatusPipeline({ status, vo, kata, berkas, gaya, onBuat, buat })
 
       <div className="mt-3 space-y-1.5 border-t border-[var(--zy-hair-3)] pt-2.5">
         <Baris k="durasi" v={status.video ? "sudah render" : "belum render"} />
-        {kata && <Baris k="sync kata" v={`${kata.jumlah} kata · ${kata.awal.toFixed(1)}–${kata.akhir.toFixed(1)} s`} />}
+        {kata && (
+          <Baris
+            k="sync kata"
+            v={`${kata.jumlah} kata · ${
+              typeof kata.awal === "number" && typeof kata.akhir === "number"
+                ? `${kata.awal.toFixed(1)}–${kata.akhir.toFixed(1)} s`
+                : "timestamp tidak terbaca"
+            }`}
+          />
+        )}
         {gaya && <Baris k="gaya tersedia" v={`${gaya.length} resep`} />}
         {berkas?.length > 0 && <Baris k="berkas" v={`${berkas.length} file`} />}
       </div>

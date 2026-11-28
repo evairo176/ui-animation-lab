@@ -9,6 +9,11 @@ Nol dependency baru: cuma zipfile + re dari stdlib.
 """
 
 import re
+import shutil
+import tempfile
+import time
+from pathlib import Path
+from urllib.parse import unquote
 
 # scene.html wajib punya penanda ini supaya mesin (index.html) bisa memutar.
 SYARAT_SCENE = [
@@ -113,7 +118,98 @@ def scan(zf, akar=""):
             "naskah": bool(naskah_nama),
             "dur": (re.search(r"\bdur\s*:\s*([0-9.]+)", scene) or [None, None])[1],
         },
+        "_anggota": anggota,
+        "_akar": akar,
     }
+
+
+def uji_rakit(zf, hasil, perakit, root):
+    """Rakit proyek dari zip di direktori SEMENTARA, lalu pastikan hasilnya bisa diputar.
+
+    Ini penutup celah "lolos scan tapi error saat apply". Pemeriksaan teks saja
+    tidak cukup: `rakit()` punya dua jalur (scene ber-penanda <!--@...--> digabung
+    dengan core.html, scene HTML-utuh disajikan apa adanya) dan salah jalur baru
+    ketahuan saat proyek sudah masuk. Di sini perakitan dijalankan SUNGGUHAN
+    sebelum satu byte pun menyentuh direktori proyek asli.
+
+    `perakit` = callable(nama) -> path index.html; direktori sementara dirakit di
+    dalam `root` supaya `rakit()` bisa menemukannya.
+    """
+    root = Path(root)
+    anggota = hasil.pop("_anggota", [])
+    akar = hasil.pop("_akar", "")
+    if not hasil["ok"]:
+        return hasil
+
+    nama = f".scan-{int(time.time() * 1000) % 10**9}"
+    sementara = None
+    try:
+        sementara = Path(tempfile.mkdtemp(prefix=nama + "-", dir=str(root)))
+        for anggota_zip in anggota:
+            if akar and not anggota_zip.startswith(akar):
+                continue
+            rel = anggota_zip[len(akar):]
+            if not rel or rel.startswith("."):
+                continue
+            target = (sementara / rel).resolve()
+            if sementara.resolve() not in target.parents:
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with zf.open(anggota_zip) as src, open(target, "wb") as dst:
+                dst.write(src.read())
+
+        index = perakit(sementara.name)
+        if not index or not Path(index).is_file():
+            hasil["masalah"].append({
+                "kode": "RAKIT_GAGAL",
+                "pesan": "proyek tidak bisa dirakit jadi index.html - tidak akan bisa diputar",
+                "contoh": "(perakitan tidak menghasilkan berkas)",
+            })
+            hasil["ok"] = False
+            return hasil
+
+        html = Path(index).read_text(encoding="utf-8", errors="replace")
+
+        # hasil rakitan harus memuat mesin + scene, bukan cuma potongan
+        for pola, pesan in [
+            (r"<!DOCTYPE html|<html", "hasil rakitan bukan HTML utuh"),
+            (r"\bfunction\s+frame\s*\(|\bframe\s*:\s*function", "hasil rakitan tidak punya frame()"),
+        ]:
+            if not re.search(pola, html, re.I):
+                hasil["masalah"].append({
+                    "kode": "RAKIT_RUSAK",
+                    "pesan": pesan,
+                    "contoh": _potong(html),
+                })
+
+        # aset yang dirujuk hasil rakitan harus ada di hasil ekstraksi
+        ada = {p.relative_to(sementara).as_posix() for p in sementara.rglob("*") if p.is_file()}
+        for m in re.finditer(r'src=["\']([^"\']+\.(?:mp3|js|png|jpg|jpeg|webp|svg))["\']', html):
+            rel = unquote(m.group(1))
+            rel = re.sub(r"^/pratinjau/[^/]+/", "", rel).lstrip("./")
+            if rel.startswith(("http:", "https:", "data:", "//")):
+                continue
+            if rel not in ada:
+                hasil["masalah"].append({
+                    "kode": "ASET_HILANG",
+                    "pesan": f"hasil rakitan merujuk berkas yang tidak ada di zip: {rel}",
+                    "contoh": m.group(0)[:200],
+                })
+
+        if hasil["masalah"]:
+            hasil["ok"] = False
+    except Exception as e:  # noqa: BLE001
+        hasil["masalah"].append({
+            "kode": "RAKIT_GAGAL",
+            "pesan": f"perakitan gagal: {str(e)[:300]}",
+            "contoh": "(lihat pesan)",
+        })
+        hasil["ok"] = False
+    finally:
+        if sementara and sementara.exists():
+            shutil.rmtree(sementara, ignore_errors=True)
+
+    return hasil
 
 
 def _normal(akar, rel):

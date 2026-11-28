@@ -416,8 +416,11 @@ def sync_kata(kata_path):
                 return float(k[n])
         return None
 
-    awal = next((v for v in (ambil(k, "t0", "start") for k in arr) if v is not None), None)
-    akhir = next((v for v in (ambil(k, "t1", "end") for k in reversed(arr)) if v is not None), None)
+    # Dua format kata.js hidup berdampingan: {w,t0,t1} (mf.py kata) dan
+    # {i,w,t,e,s} (format Gemini / proyek lama). Keduanya harus terbaca, kalau
+    # tidak `awal`/`akhir` jadi null dan UI meledak di `toFixed`.
+    awal = next((v for v in (ambil(k, "t0", "t", "start") for k in arr) if v is not None), None)
+    akhir = next((v for v in (ambil(k, "t1", "e", "end") for k in reversed(arr)) if v is not None), None)
     if awal is None:
         return {"jumlah": len(arr), "awal": None, "akhir": akhir}
     return {"jumlah": len(arr), "awal": awal, "akhir": akhir if akhir is not None else awal}
@@ -490,9 +493,18 @@ def _tulis_index(nama):
             [sys.executable, str(skrip), "rakit", nama],
             capture_output=True, text=True, timeout=300, env=env,
         )
-        return (r.stdout or r.stderr or "").strip()[-300:]
     except Exception as e:  # noqa: BLE001
-        return f"gagal rakit: {e}"
+        raise RuntimeError(f"gagal rakit: {e}") from e
+
+    # Exit code WAJIB diperiksa. Dulu return-nya cuma stdout, jadi kegagalan
+    # rakit dianggap sukses dan user dapat proyek tanpa index.html (preview 404).
+    if r.returncode != 0:
+        raise RuntimeError((r.stderr or r.stdout or "rakit gagal").strip()[-400:])
+
+    tujuan = ROOT / nama / "index.html"
+    if not tujuan.is_file():
+        raise RuntimeError(f"rakit selesai tapi {tujuan} tidak ada")
+    return tujuan
 
 
 def rakit(nama):
@@ -1503,7 +1515,12 @@ class H(BaseHTTPRequestHandler):
                 except ValueError as e:
                     return self._json({"galat": str(e)}, 400)
                 rakit(d.name)
-                _tulis_index(d.name)
+                try:
+                    _tulis_index(d.name)
+                except Exception as e:  # noqa: BLE001
+                    return self._json(
+                        {"galat": f"scene tersimpan tapi index.html gagal dirakit: {e}"}, 500
+                    )
                 return self._json({"ok": True, "hasil": hasil,
                                    "ringkas": aksi.ringkas(d, ROOT)})
 
@@ -1513,7 +1530,12 @@ class H(BaseHTTPRequestHandler):
                 except ValueError as e:
                     return self._json({"galat": str(e)}, 400)
                 rakit(d.name)
-                _tulis_index(d.name)
+                try:
+                    _tulis_index(d.name)
+                except Exception as e:  # noqa: BLE001
+                    return self._json(
+                        {"galat": f"scene tersimpan tapi index.html gagal dirakit: {e}"}, 500
+                    )
                 return self._json({"ok": True, "hasil": hasil,
                                    "ringkas": aksi.ringkas(d, ROOT)})
 
@@ -1566,6 +1588,9 @@ class H(BaseHTTPRequestHandler):
         # memenuhi kontrak mesin ditolak di sini dengan contoh error per masalah,
         # supaya user tahu apa yang salah dan tidak perlu lihat proyek rusak.
         hasil_scan = scan_zip.scan(zf, akar)
+        # Rakit SUNGGUHAN di direktori sementara: pemeriksaan teks tidak cukup,
+        # proyek yang lolos scan tapi gagal dirakit dulu baru ketahuan saat apply.
+        hasil_scan = scan_zip.uji_rakit(zf, hasil_scan, _tulis_index, ROOT)
         if hanya_scan:
             # mode periksa saja: berhenti di sini, nol byte ditulis ke disk
             return self._json(hasil_scan, 200 if hasil_scan["ok"] else 422)
@@ -1618,6 +1643,19 @@ class H(BaseHTTPRequestHandler):
 
         # catat ke DB: judul, durasi, frame, adegan, status
         n_adegan = db_simpan(nama)
+
+        # index.html WAJIB ada. Tanpa ini proyek masuk tapi tidak bisa diputar
+        # (preview 404). Dulu diam-diam gagal: upload balas 201 padahal rakit mati.
+        try:
+            _tulis_index(nama)
+        except Exception as e:
+            shutil.rmtree(tujuan, ignore_errors=True)
+            return self._json({"galat": f"gagal merakit index.html: {e}"}, 500)
+        if not (tujuan / "index.html").is_file():
+            shutil.rmtree(tujuan, ignore_errors=True)
+            return self._json(
+                {"galat": "gagal merakit index.html: rakitan tidak menghasilkan berkas"}, 500
+            )
 
         return self._json({"nama": nama, "berkas": ditulis, "adegan": n_adegan,
                            "detail": detail(nama)}, 201)
