@@ -656,17 +656,35 @@ def gen_proyek_json(d):
     return isi
 
 
+def _home():
+    """Home nyata pemilik toolchain. HOME proses bisa di-override runner
+    (mis. HOME profil Hermes), jadi jangan percaya Path.home() mentah."""
+    for k in ("/home/evairo176", str(Path.home())):
+        if (Path(k) / "tools" / "bin").is_dir():
+            return Path(k)
+    return Path.home()
+
+
+def _mf_path():
+    """Lokasi mf.py. Kandidat diurut: home nyata dulu, lalu jalur relatif repo."""
+    kandidat = [
+        _home() / ".hermes/profiles/project/skills/motion-format/scripts/mf.py",
+        Path(__file__).resolve().parent / ".hermes" / "mf.py",
+        Path.home() / ".hermes/profiles/project/skills/motion-format/scripts/mf.py",
+    ]
+    for k in kandidat:
+        if k.is_file():
+            return k
+    raise ValueError(f"mf.py tidak ditemukan, sudah coba: {[str(k) for k in kandidat]}")
+
+
 def _mf(proyek, *arg, batas=900, log=None):
     """Jalankan mf.py untuk <proyek>. Return (stdout, exit). Batas waktu detik.
     log: path file; kalau diisi, stdout ditulis mengalir ke situ supaya UI bisa baca progres."""
-    mf = Path(__file__).resolve().parent / ".hermes" / "mf.py"
-    if not mf.is_file():
-        mf = (Path.home() / ".hermes/profiles/project/skills/motion-format/scripts/mf.py")
-    if not mf.is_file():
-        raise ValueError("mf.py tidak ditemukan")
-    env = dict(os.environ, HOME=str(Path.home()),
-               MF_PROYEK_ROOT=str(Path(ROOT)),
-               PATH=f"{Path.home()}/tools/bin:" + os.environ.get("PATH", ""))
+    mf = _mf_path()
+    env = dict(os.environ, HOME=str(_home()),
+               MF_PROYEK_ROOT=str(ROOT),
+               PATH=f"{_home()}/tools/bin:" + os.environ.get("PATH", ""))
     perintah = [sys.executable, str(mf), *arg[:1], proyek, *arg[1:]]
     if log:
         Path(log).write_text("", encoding="utf-8")
@@ -830,18 +848,14 @@ def gen_vo_buat(d):
     if proses and proses.poll() is None:
         raise ValueError("generate VO proyek ini masih berjalan - tunggu atau tekan stop dulu")
 
-    mf = Path.home() / ".hermes/profiles/project/skills/motion-format/scripts/mf.py"
-    if not mf.is_file():
-        mf = Path(__file__).resolve().parent / ".hermes" / "mf.py"
-    if not mf.is_file():
-        raise ValueError("mf.py tidak ditemukan")
+    mf = _mf_path()
 
     log = path_progres(nama)
     log.write_text("", encoding="utf-8")
     arg = [sys.executable, str(mf), "suara", nama, "--semua", "--pengisi", "edge", "--setuju-kredit"]
-    env = dict(os.environ, HOME=str(Path.home()),
-               MF_PROYEK_ROOT=str(Path(ROOT)),
-               PATH=f"{Path.home()}/tools/bin:" + os.environ.get("PATH", ""))
+    env = dict(os.environ, HOME=str(_home()),
+               MF_PROYEK_ROOT=str(ROOT),
+               PATH=f"{_home()}/tools/bin:" + os.environ.get("PATH", ""))
     with open(log, "wb") as fh:
         proses = subprocess.Popen(arg, stdout=fh, stderr=subprocess.STDOUT,
                                   env=env, cwd=str(ROOT), start_new_session=True)
@@ -863,7 +877,7 @@ _kata_aktif = {}
 
 def _mf_python():
     """Interpreter yang punya Whisper (venv terpisah dari API)."""
-    for p in (Path.home() / ".venvs/whisper/bin/python", Path(sys.executable)):
+    for p in (_home() / ".venvs/whisper/bin/python", Path(sys.executable)):
         if p.is_file():
             return str(p)
     return sys.executable
@@ -876,16 +890,14 @@ def gen_kata_buat(d):
     if proses and proses.poll() is None:
         raise ValueError("sinkron kata.js proyek ini masih berjalan - tunggu atau tekan stop dulu")
 
-    mf = Path.home() / ".hermes/profiles/project/skills/motion-format/scripts/mf.py"
-    if not mf.is_file():
-        raise ValueError("mf.py tidak ditemukan")
+    mf = _mf_path()
 
     log = path_kata_log(nama)
     log.write_text("", encoding="utf-8")
     arg = [_mf_python(), str(mf), "kata", nama]
-    env = dict(os.environ, HOME=str(Path.home()),
-               MF_PROYEK_ROOT=str(Path(ROOT)),
-               PATH=f"{Path.home()}/tools/bin:" + os.environ.get("PATH", ""))
+    env = dict(os.environ, HOME=str(_home()),
+               MF_PROYEK_ROOT=str(ROOT),
+               PATH=f"{_home()}/tools/bin:" + os.environ.get("PATH", ""))
     with open(log, "wb") as fh:
         proses = subprocess.Popen(arg, stdout=fh, stderr=subprocess.STDOUT,
                                   env=env, cwd=str(ROOT), start_new_session=True)
@@ -1103,20 +1115,16 @@ def render_mulai(d, cpu_maks=60, sampai=None, fps=30):
         pct = max(1, min(99, int(cpu_maks)))
     except (TypeError, ValueError):
         raise ValueError("cpu_maks harus angka 1-99")
-    mf = Path.home() / ".hermes/profiles/project/skills/motion-format/scripts/mf.py"
-    if not mf.is_file():
-        mf = Path(__file__).resolve().parent / ".hermes" / "mf.py"
-    if not mf.is_file():
-        raise ValueError("mf.py tidak ditemukan")
+    mf = _mf_path()
     log = path_render_log(nama)
     log.write_text("", encoding="utf-8")
     arg = [sys.executable, str(mf), "render", nama, "--fps", str(int(fps))]
     if sampai:
         arg += ["--sampai", str(float(sampai))]
-    env = dict(os.environ, HOME=str(Path.home()),
-               MF_PROYEK_ROOT=str(Path(ROOT)),
+    env = dict(os.environ, HOME=str(_home()),
+               MF_PROYEK_ROOT=str(ROOT),
                MF_CPU_MAKS=str(pct),
-               PATH=f"{Path.home()}/tools/bin:" + os.environ.get("PATH", ""))
+               PATH=f"{_home()}/tools/bin:" + os.environ.get("PATH", ""))
     with open(log, "wb") as fh:
         proses = subprocess.Popen(arg, stdout=fh, stderr=subprocess.STDOUT,
                                   env=env, cwd=str(ROOT), start_new_session=True)
